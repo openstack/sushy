@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    Sushy lets a request refresh its session only once. Its retries after a
+    server error, a bad request or an encoding error reset that limit, so a
+    request could refresh its session again after its one refresh had already
+    failed. The retries now keep the limit.
