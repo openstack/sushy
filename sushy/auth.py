@@ -204,20 +204,11 @@ class SessionAuth(AuthBase):
                              'session_id': self._session_resource_id})
             self.reset_session_attrs()
 
-    def reset_session_attrs(self):
+    def reset_session_attrs(self) -> None:
         """Reset active session related attributes."""
         self._session_key = None
         self._session_resource_id = None
-        # Requests session object data is merged with user submitted data
-        # per https://requests.readthedocs.io/en/master/user/advanced/
-        # so we need to clear data explicitly set on the session too.
-        self._connector._session.auth = None
-        if 'X-Auth-Token' in self._connector._session.headers:
-            # Delete the token value that was saved to the session
-            # as otherwise we would end up with a dictionary containing
-            # a {'X-Auth-Token': null} being sent across to the remote
-            # bmc.
-            del self._connector._session.headers['X-Auth-Token']
+        self._connector.clear_auth()
 
 
 class SessionOrBasicAuth(SessionAuth):
@@ -293,7 +284,7 @@ class SessionOrBasicAuth(SessionAuth):
         if we have previously established a RedfishSession and
         the previous session has timed-out or expired.
         If we did not previously have an established session,
-        we simply return our BasicAuthentication requests.Session.
+        we simply keep using BasicAuthentication.
         """
         if self.can_refresh_session():
             super().refresh_session()

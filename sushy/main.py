@@ -478,13 +478,7 @@ class Sushy(base.ResourceBase):
         # AccessErrors as prior authentication shouldn't be submitted with a
         # new authentication attempt, and doing so with old/invalid session
         # data can result in an AccessError being raised.
-        self._conn._session.auth = None
-        if 'X-Auth-Token' in self._conn._session.headers:
-            # Delete the token value that was saved to the session
-            # as otherwise we would end up with a dictionary containing
-            # a {'X-Auth-Token': null} being sent across to the remote
-            # bmc.
-            del self._conn._session.headers['X-Auth-Token']
+        self._conn.clear_auth()
         try:
             session_service_path = self.get_sessions_path()
         except (exceptions.MissingAttributeError, exceptions.AccessError):

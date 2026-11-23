@@ -13,11 +13,13 @@
 #    License for the specific language governing permissions and limitations
 #    under the License.
 
+from collections.abc import Mapping
 from http import client as http_client
 import logging
 import re
 import ssl
 import time
+from typing import Any
 from urllib import parse as urlparse
 
 import requests
@@ -30,6 +32,9 @@ from sushy.taskmonitor import TaskMonitor
 from sushy import utils
 
 LOG = logging.getLogger(__name__)
+
+BasicAuthCredentials = tuple[str | None, str | None]
+"""A (username, password) pair used for HTTP basic authentication."""
 
 
 _RETRYABLE_EXCEPTIONS = (
@@ -96,6 +101,12 @@ class TLSHttpAdapter(HTTPAdapter):
 
 class Connector:
 
+    # Credentials are owned by the Connector and applied to each request in
+    # _op() instead of being stored on the HTTP library's session object.
+    # This keeps the authentication state independent of the HTTP library.
+    _basic_auth: BasicAuthCredentials | None
+    _auth_token: str | None
+
     def __init__(
             self, url, username=None, password=None, verify=True,
             response_callback=None, server_side_retries=0,
@@ -109,6 +120,8 @@ class Connector:
         self._session = requests.Session()
         self._response_callback = response_callback
         self._auth = None
+        self._basic_auth = None
+        self._auth_token = None
         self._server_side_retries = server_side_retries
         self._server_side_retries_delay = server_side_retries_delay
         self._default_request_timeout = default_request_timeout
@@ -152,14 +165,25 @@ class Connector:
         """Sets the authentication mechanism for our connector."""
         self._auth = auth
 
-    def set_http_basic_auth(self, username, password):
+    def set_http_basic_auth(self, username: str | None,
+                            password: str | None) -> None:
         """Sets the http basic authentication information."""
-        self._session.auth = (username, password)
+        self._basic_auth = (username, password)
 
-    def set_http_session_auth(self, session_auth_token):
+    def set_http_session_auth(self, session_auth_token: str) -> None:
         """Sets the session authentication information."""
-        self._session.auth = None
-        self._session.headers.update({'X-Auth-Token': session_auth_token})
+        self._basic_auth = None
+        self._auth_token = session_auth_token
+
+    def clear_auth(self) -> None:
+        """Removes any basic or session authentication information."""
+        self._basic_auth = None
+        self._auth_token = None
+
+    @property
+    def uses_basic_auth(self) -> bool:
+        """Whether HTTP basic authentication is currently in use."""
+        return self._basic_auth is not None
 
     def close(self):
         """Close this connector and the associated HTTP session."""
@@ -178,6 +202,34 @@ class Connector:
                       'Error: %(err)s', {'err': exc_str})
             retry = True
         return retry
+
+    def _with_auth(
+            self, headers: Mapping[str, Any],
+            request_kwargs: Mapping[str, Any],
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Return copies of headers and request kwargs with auth applied.
+
+        Authentication is applied only to the outgoing request and never
+        stored in the caller's ``headers``. ``_op`` passes those headers
+        along when it retries, so a retry after re-authentication picks up
+        the refreshed credentials rather than the stale ones.
+
+        :param headers: Request headers, without authentication.
+        :param request_kwargs: Extra keyword arguments for the HTTP library.
+        :returns: A ``(headers, request_kwargs)`` tuple to send.
+        """
+        new_headers = dict(headers)
+        if (self._auth_token is not None
+                and 'x-auth-token' not in (k.lower() for k in headers)):
+            new_headers['X-Auth-Token'] = self._auth_token
+        # Allow removing default headers, including the session token,
+        # by passing them with a value of None.
+        new_headers = {k: v for k, v in new_headers.items() if v is not None}
+        new_kwargs = dict(request_kwargs)
+        # An explicit auth argument from the caller takes precedence.
+        if self._basic_auth is not None and 'auth' not in new_kwargs:
+            new_kwargs['auth'] = self._basic_auth
+        return new_headers, new_kwargs
 
     def _op(self, method, path='', data=None, headers=None, blocking=False,
             timeout=None, server_side_retries_left=None, allow_reauth=True,
@@ -234,8 +286,9 @@ class Connector:
         # indicates responses can be compressed.
         if 'accept-encoding' not in lc_headers:
             headers['Accept-Encoding'] = 'identity'
-        # Allow removing default headers
-        headers = {k: v for k, v in headers.items() if v is not None}
+
+        request_headers, request_kwargs = self._with_auth(
+            headers, extra_session_req_kwargs)
 
         # TODO(lucasagomes): We should mask the data to remove sensitive
         # information
@@ -243,7 +296,7 @@ class Connector:
                   'body: %(data)s; blocking: %(blocking)s; timeout: '
                   '%(timeout)s; session arguments: %(session)s;',
                   {'method': method, 'url': url,
-                   'headers': utils.sanitize(headers),
+                   'headers': utils.sanitize(request_headers),
                    'data': utils.sanitize(data),
                    'blocking': blocking, 'timeout': timeout,
                    'session': extra_session_req_kwargs})
@@ -255,10 +308,10 @@ class Connector:
             try:
                 response = self._session.request(
                     method, url, json=data,
-                    headers=headers,
+                    headers=request_headers,
                     verify=self._verify,
                     timeout=timeout,
-                    **extra_session_req_kwargs
+                    **request_kwargs
                 )
                 break
             except req_exc.SSLError as e:
@@ -305,8 +358,7 @@ class Connector:
                           "request after refreshing the session: %s", e)
                 raise
             if self._auth is not None:
-                # self._session.auth value is only set when basic auth is used
-                if self._session.auth is not None:
+                if self.uses_basic_auth:
                     LOG.warning('We have encountered an AccessError when '
                                 'using \'basic\' authentication. %(err)s',
                                 {'err': str(e)})
