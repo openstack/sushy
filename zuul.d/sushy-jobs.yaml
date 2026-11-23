@@ -12,7 +12,6 @@
       - ^\.pre-commit-config\.yaml$
       - ^\.stestr.conf$
       - ^doc/.*$
-      - ^test-requirements.txt$
       - ^sushy/tests/.*$
     required-projects:
       - openstack/sushy
