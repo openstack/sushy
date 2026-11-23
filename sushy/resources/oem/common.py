@@ -20,7 +20,7 @@ from sushy import utils
 
 LOG = logging.getLogger(__name__)
 
-_global_extn_mgrs_by_resource = {}
+_global_extn_mgrs_by_resource: dict[str, stevedore.ExtensionManager] = {}
 
 
 def _raise(m, ep, e):

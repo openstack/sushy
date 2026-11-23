@@ -125,7 +125,7 @@ class PCIeFunction(base.ResourceBase):
     status = common.StatusField('Status')
     """The status and health of the resource and its subordinate resources."""
 
-    links = base.Field('Links')
+    links = base.Field('Links')  # type: ignore[assignment]
     """Links to related resources."""
 
 
@@ -192,7 +192,7 @@ class PCIeDevice(base.ResourceBase):
     slot = SlotField('Slot')
     """Information about the slot for this PCIe device."""
 
-    links = base.Field('Links')
+    links = base.Field('Links')  # type: ignore[assignment]
     """Links to related resources."""
 
     @property

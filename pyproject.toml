@@ -79,6 +79,24 @@ include = ["sushy*"]
 [tool.doc8]
 ignore = ["D001"]
 
+[tool.mypy]
+python_version = "3.11"
+show_column_numbers = true
+show_error_context = true
+follow_imports = "normal"
+warn_redundant_casts = true
+warn_unused_configs = true
+warn_unused_ignores = true
+strict_equality = true
+disable_error_code = ["import-untyped"]
+exclude = "(?x)(doc | releasenotes | tools)"
+
+[[tool.mypy.overrides]]
+module = [
+    "sushy.tests.*",
+]
+ignore_errors = true
+
 [tool.ruff]
 line-length = 79
 target-version = "py311"
