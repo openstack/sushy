@@ -11,9 +11,8 @@
 # License for the specific language governing permissions and limitations
 # under the License.
 
+import importlib.metadata
 import logging
-
-import pbr.version
 
 from sushy.main import Sushy
 from sushy.resources.accountservice.constants import *  # noqa
@@ -32,8 +31,7 @@ from sushy.resources.updateservice.constants import *  # noqa
 from sushy.resources.taskservice.constants import *  # noqa
 
 __all__ = ('Sushy',)
-__version__ = pbr.version.VersionInfo(
-    'sushy').version_string()
+__version__ = importlib.metadata.version('sushy')
 
 # Set the default handler to avoid "No handler found" warnings. See:
 # https://docs.python.org/3/howto/logging.html#library-config
