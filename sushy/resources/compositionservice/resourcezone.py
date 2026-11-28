@@ -22,7 +22,7 @@ from sushy.resources import common
 LOG = logging.getLogger(__name__)
 
 
-class LinksField(base.CompositeField):
+class LinksField(base.LinksField):
 
     endpoints = base.Field('Endpoints')
     """The references to the endpoints that are contained in this zone"""

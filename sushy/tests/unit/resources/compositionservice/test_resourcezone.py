@@ -55,6 +55,14 @@ class ResourceZoneTestCase(base.TestCase):
             exceptions.MissingAttributeError, 'attribute Id',
             self.res_zone._parse_attributes, self.json_doc)
 
+    def test_oem_vendors(self):
+        self.assertEqual([], self.res_zone.oem_vendors)
+
+    def test_oem_vendors_from_links(self):
+        self.json_doc['Links']['Oem'] = {'Contoso': {}}
+        self.res_zone._parse_attributes(self.json_doc)
+        self.assertEqual(['Contoso'], self.res_zone.oem_vendors)
+
 
 class ResourceZoneCollectionTestCase(base.TestCase):
 
