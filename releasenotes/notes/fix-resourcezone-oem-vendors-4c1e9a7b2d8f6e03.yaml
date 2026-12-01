@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Fixes the ``oem_vendors`` property of ``ResourceZone`` raising
+    ``AttributeError``. The ``Links`` field of a resource zone now includes
+    the ``Oem`` vendors from its links, like every other resource.
