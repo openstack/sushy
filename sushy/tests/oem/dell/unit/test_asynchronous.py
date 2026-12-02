@@ -46,6 +46,33 @@ class AsychronousTestCase(BaseTestCase):
         resp = http_call(self.conn, 'POST')
         self.assertIs(resp, mock_get_200_response)
 
+    @mock.patch('time.sleep', autospec=True)
+    def test_http_call_post_accepted_retry_after(self, mock_sleep):
+        # Seconds, an HTTP date in the past, malformed, and missing.
+        for retry_after, sleep_for in (('5', 5),
+                                       ('Fri, 31 Dec 1999 23:59:59 GMT', 1),
+                                       ('soon', 3),
+                                       (None, 3)):
+            with self.subTest(retry_after=retry_after):
+                mock_sleep.reset_mock()
+                headers = {'Location': '/redfish/v1/TaskService/Tasks/1'}
+                if retry_after is not None:
+                    headers['Retry-After'] = retry_after
+
+                mock_post_response = self.conn.post.return_value
+                mock_post_response.status_code = 202
+                mock_post_response.headers = headers
+
+                mock_get_200_response = mock.Mock()
+                mock_get_200_response.status_code = 200
+                self.conn.get.side_effect = [mock_get_200_response]
+
+                resp = http_call(self.conn, 'POST',
+                                 sushy_task_poll_period=3)
+
+                self.assertIs(resp, mock_get_200_response)
+                mock_sleep.assert_called_once_with(sleep_for)
+
     def test_http_call_post_accepted_no_location(self):
         mock_response = self.conn.post.return_value
         mock_response.status_code = 202

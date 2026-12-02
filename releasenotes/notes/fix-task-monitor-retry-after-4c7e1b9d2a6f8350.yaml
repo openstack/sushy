@@ -1,0 +1,12 @@
+---
+fixes:
+  - |
+    Fixes waiting on a task monitor when the BMC sends ``Retry-After`` in
+    seconds, which failed with ``TypeError: must be real number, not str``.
+    A long ``Retry-After`` no longer makes ``TaskMonitor.wait()`` overrun its
+    timeout, and a malformed or zero value no longer fails or polls in a
+    tight loop.
+  - |
+    Fixes Dell OEM asynchronous polling when the iDRAC sends ``Retry-After``
+    as an HTTP date, which failed with a ``TypeError``. A
+    ``sushy_task_poll_period`` below 1 second is now raised to 1 second.

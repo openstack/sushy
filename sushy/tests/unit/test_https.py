@@ -126,6 +126,8 @@ class FakeBMC(http.server.ThreadingHTTPServer):
         self.sessions_created = 0
         # How many more times the task monitor reports the task as running.
         self.task_polls = 0
+        # The Retry-After header sent while the task is running, if any.
+        self.retry_after: str | None = None
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
     def stop(self) -> None:
@@ -179,7 +181,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if (self.command, self.path) == ('GET', TASK_MONITOR):
             if bmc.task_polls:
                 bmc.task_polls -= 1
-                return self._reply(202)
+                return self._reply(202, headers=(
+                    {'Retry-After': bmc.retry_after} if bmc.retry_after
+                    else None))
             return self._reply(200, {'TaskState': 'Completed'})
         self._reply(404, {'error': {'message': 'Not found'}})
 
@@ -241,19 +245,27 @@ class HTTPSTestCase(base.TestCase):
 
     @mock.patch.object(time, 'sleep', autospec=True)
     def test_blocking_task_monitor(self, mock_sleep):
-        self.bmc.task_polls = 2
         self.bmc.tokens.add('token')
         # A connect timeout makes the request timeout a (connect, read)
         # pair, which the task monitor must accept.
         conn = self._connector(verify=CERT, connect_timeout=5)
         conn.set_http_session_auth('token')
 
-        response = conn.post(RESET, data={'ResetType': 'On'}, blocking=True,
-                             timeout=30)
+        # Polled every second by default, or as often as Retry-After says.
+        for retry_after, sleep_for in ((None, 1), ('2', 2)):
+            with self.subTest(retry_after=retry_after):
+                self.bmc.requests.clear()
+                mock_sleep.reset_mock()
+                self.bmc.task_polls = 2
+                self.bmc.retry_after = retry_after
 
-        self.assertEqual(200, response.status_code)
-        self.assertEqual({'TaskState': 'Completed'}, response.json())
-        self.assertEqual(
-            ['POST', 'GET', 'GET', 'GET'],
-            [method for method, _, _ in self.bmc.requests])
-        self.assertEqual([mock.call(1)] * 2, mock_sleep.call_args_list)
+                response = conn.post(RESET, data={'ResetType': 'On'},
+                                     blocking=True, timeout=30)
+
+                self.assertEqual(200, response.status_code)
+                self.assertEqual({'TaskState': 'Completed'}, response.json())
+                self.assertEqual(
+                    ['POST', 'GET', 'GET', 'GET'],
+                    [method for method, _, _ in self.bmc.requests])
+                self.assertEqual([mock.call(sleep_for)] * 2,
+                                 mock_sleep.call_args_list)

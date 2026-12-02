@@ -14,9 +14,14 @@
 #    under the License.
 
 import collections
+from datetime import datetime
+from datetime import UTC
 import functools
 import logging
+import math
 import threading
+
+from dateutil import parser
 
 from sushy import exceptions
 from sushy.resources import constants as res_cons
@@ -34,6 +39,40 @@ def revert_dictionary(dictionary):
 
     """
     return {v: k for k, v in dictionary.items()}
+
+
+def parse_retry_after(value: str | None, default: int = 1) -> int:
+    """Seconds to wait as requested by a Retry-After header
+
+    The header is either a number of seconds, such as ``120``, or an HTTP
+    date, such as ``Fri, 31 Dec 1999 23:59:59 GMT``. The wait for a date is
+    rounded up so as never to poll before the BMC asked. The wait is never
+    less than 1 second, even for the default, so that the BMC is not polled
+    in a tight loop.
+
+    :param value: The Retry-After header value, or None if not sent
+    :param default: Seconds to wait if no usable value was sent
+    :returns: The number of seconds to wait
+    """
+    seconds = default
+    if value:
+        try:
+            seconds = int(value)
+        except ValueError:
+            try:
+                retry_at = parser.parse(value)
+            except (ValueError, OverflowError):
+                retry_at = None
+            if retry_at is None or retry_at.tzinfo is None:
+                # Logged at debug as this is re-parsed on every poll.
+                LOG.debug('Ignoring malformed Retry-After header %r, '
+                          'waiting %s seconds instead', value, default)
+            else:
+                wait = retry_at - datetime.now(UTC)
+                seconds = math.ceil(wait.total_seconds())
+
+    # Also rounds up a fractional default.
+    return max(1, math.ceil(seconds))
 
 
 def get_members_identities(members):

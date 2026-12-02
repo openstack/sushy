@@ -175,6 +175,54 @@ class BaseResource(resource_base.ResourceBase):
                                redfish_version=self.redfish_version)]
 
 
+class ParseRetryAfterTestCase(base.TestCase):
+
+    def test_missing(self):
+        self.assertEqual(1, utils.parse_retry_after(None))
+        self.assertEqual(1, utils.parse_retry_after(''))
+        self.assertEqual(5, utils.parse_retry_after(None, default=5))
+
+    def test_default_minimum(self):
+        for default in (0, -1):
+            with self.subTest(default=default):
+                self.assertEqual(
+                    1, utils.parse_retry_after(None, default=default))
+                self.assertEqual(
+                    1, utils.parse_retry_after('soon', default=default))
+
+    def test_seconds(self):
+        self.assertIs(20, utils.parse_retry_after('20'))
+        self.assertIs(20, utils.parse_retry_after(' 20 '))
+
+    def test_seconds_minimum(self):
+        for value in ('0', '-1'):
+            with self.subTest(value=value):
+                self.assertEqual(1, utils.parse_retry_after(value))
+
+    def test_date_past(self):
+        self.assertEqual(
+            1, utils.parse_retry_after('Fri, 31 Dec 1999 23:59:59 GMT'))
+
+    @mock.patch.object(utils, 'datetime', autospec=True)
+    def test_date_rounds_up(self, mock_datetime):
+        mock_datetime.now.return_value = datetime.datetime(
+            1999, 12, 31, 23, 59, 55, 300000, tzinfo=datetime.UTC)
+        # 3.7 seconds away: wait 4, never less than the BMC asked for.
+        self.assertIs(
+            4, utils.parse_retry_after('Fri, 31 Dec 1999 23:59:59 GMT'))
+        mock_datetime.now.assert_called_once_with(datetime.UTC)
+
+    @mock.patch.object(utils.LOG, 'debug', autospec=True)
+    def test_malformed(self, mock_log):
+        # Unparsable, a non-ASCII digit, a date without a timezone.
+        for value in ('soon', '\u00b2', '2026-12-02 10:00:00'):
+            with self.subTest(value=value):
+                mock_log.reset_mock()
+                self.assertEqual(
+                    7, utils.parse_retry_after(value, default=7))
+                mock_log.assert_called_once()
+
+
 class CacheTestCase(base.TestCase):
 
     def setUp(self):

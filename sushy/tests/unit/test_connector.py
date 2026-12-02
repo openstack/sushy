@@ -810,7 +810,7 @@ class ConnectorOpTestCase(base.TestCase):
 
     def test_blocking_no_location_header(self):
         self.request.return_value.status_code = http_client.ACCEPTED
-        self.request.return_value.headers = {'retry-after': 5}
+        self.request.return_value.headers = {'retry-after': '5'}
         with self.assertRaisesRegex(exceptions.ConnectionError,
                                     'status 202, but no Location header'):
             self.conn._op('POST', 'http://foo.bar', blocking=True)
@@ -820,7 +820,7 @@ class ConnectorOpTestCase(base.TestCase):
         response1 = mock.MagicMock(spec=requests.Response)
         response1.status_code = http_client.ACCEPTED
         response1.headers = {
-            'Retry-After': 5,
+            'Retry-After': '5',
             'Location': '/redfish/v1/taskmon/1',
             'Content-Length': 10
         }
@@ -847,7 +847,7 @@ class ConnectorOpTestCase(base.TestCase):
         response1 = mock.MagicMock(spec=requests.Response)
         response1.status_code = http_client.ACCEPTED
         response1.headers = {
-            'Retry-After': 5,
+            'Retry-After': '5',
             'Location': '/redfish/v1/taskmon/1',
             'Content-Length': 10
         }

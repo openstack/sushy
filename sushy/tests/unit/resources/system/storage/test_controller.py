@@ -72,7 +72,7 @@ class ControllerTestCase(base.TestCase):
         mock_response.status_code = http_client.ACCEPTED
         mock_response.headers = {'Content-Length': 42,
                                  'Location': '/Task/545',
-                                 'Retry-After': 20,
+                                 'Retry-After': '20',
                                  'Allow': 'DELETE'}
         mock_response.content = None
         self.controller._conn.patch.return_value = mock_response
