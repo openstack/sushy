@@ -17,6 +17,7 @@ import collections
 import functools
 import logging
 import threading
+from typing import Any
 
 from sushy import exceptions
 from sushy.resources import constants as res_cons
@@ -77,6 +78,26 @@ def bool_or_none(x):
     if x is None:
         return None
     return bool(x)
+
+
+def allowable_values(value: Any, attribute: str = 'AllowableValues',
+                     resource: str | None = None) -> list[str] | None:
+    """Normalize a list of allowed strings, e.g. AllowableValues.
+
+    A single string becomes a one-element list and non-strings are dropped.
+    Any other value is logged and returns None.
+    """
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        allowed = [v for v in value if isinstance(v, str)]
+        if len(allowed) != len(value):
+            LOG.warning('Ignoring non-string entries in %s of resource %s: '
+                        '%r', attribute, resource, value)
+        return allowed
+    LOG.warning('Ignoring malformed %s of resource %s: %r',
+                attribute, resource, value)
+    return None
 
 
 def get_sub_resource_path_by(resource, subresource_name, is_collection=False):

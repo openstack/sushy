@@ -85,8 +85,8 @@ class SettingsApplyTimeField(base.CompositeField):
     apply_time = base.Field('ApplyTime', adapter=str)
     """When the future configuration should be applied"""
 
-    apply_time_allowable_values = base.Field(
-        'ApplyTime@Redfish.AllowableValues', adapter=list)
+    apply_time_allowable_values = base.AllowableValuesField(
+        'ApplyTime@Redfish.AllowableValues')
     """The list of allowable ApplyTime values"""
 
     maintenance_window_start_time = base.Field('MaintenanceWindowStartTime',

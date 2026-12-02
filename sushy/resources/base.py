@@ -21,6 +21,7 @@ from importlib import resources
 import io
 import json
 import logging
+from typing import Any
 import zipfile
 
 from sushy import exceptions
@@ -121,6 +122,25 @@ class Field:
                 attribute='/'.join(path),
                 resource=resource.path,
                 error=exc)
+
+
+class AllowableValuesField(Field):
+    """Field for a list of allowed strings, see `utils.allowable_values`."""
+
+    def _load(self, body: dict[str, Any], resource: 'ResourceBase',
+              nested_in: list[str] | None = None) -> list[str] | None:
+        value = super()._load(body, resource, nested_in)
+        if value is None:
+            return None
+        # Path items matched by a callable (partial key) have no name
+        attribute = '/'.join(item if isinstance(item, str) else '*'
+                             for item in (nested_in or []) + self._path)
+        if self._required and not isinstance(value, (str, list)):
+            raise exceptions.MalformedAttributeError(
+                attribute=attribute, resource=resource.path,
+                error=f'expected a list, got {type(value).__name__}')
+        return utils.allowable_values(value, attribute=attribute,
+                                      resource=resource.path)
 
 
 def _collect_fields(resource):
@@ -340,6 +360,13 @@ class MappedListField(Field):
 
         if values is None:
             return
+
+        if isinstance(values, str):
+            values = [values]
+        elif not isinstance(values, list):
+            raise exceptions.MalformedAttributeError(
+                attribute='/'.join(nested_in), resource=resource.path,
+                error=f'expected a list, got {type(values).__name__}')
 
         instances = [self._mapping_adapter(value) for value in values
                      if self._mapping_adapter(value) is not None]

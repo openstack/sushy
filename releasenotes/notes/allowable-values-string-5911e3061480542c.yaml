@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    A list of allowed values, such as ``@Redfish.AllowableValues``,
+    advertised as a single string is now treated as a one-element list
+    instead of being split into characters. Malformed annotations are
+    logged and ignored instead of failing to load the resource.

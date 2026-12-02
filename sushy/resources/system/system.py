@@ -65,9 +65,8 @@ class ActionsField(base.CompositeField):
 
 
 class BootField(base.CompositeField):
-    allowed_values = base.Field(
-        'BootSourceOverrideTarget@Redfish.AllowableValues',
-        adapter=list)
+    allowed_values = base.AllowableValuesField(
+        'BootSourceOverrideTarget@Redfish.AllowableValues')
 
     enabled = base.MappedField('BootSourceOverrideEnabled',
                                sys_cons.BootSourceOverrideEnabled)
@@ -114,7 +113,10 @@ class BootField(base.CompositeField):
                         and allowable_key in settings_boot):
                     settings_allowed_values = settings_boot[allowable_key]
                     if settings_allowed_values:
-                        instance.allowed_values = list(settings_allowed_values)
+                        instance.allowed_values = utils.allowable_values(
+                            settings_allowed_values,
+                            attribute='Boot/' + allowable_key,
+                            resource=resource._settings.resource_uri)
 
                 # Check and populate enabled if missing/None
                 if (instance.enabled is None
@@ -446,6 +448,7 @@ class System(base.ResourceBase):
             if (self.manufacturer and self.manufacturer.lower() == 'supermicro'
                     and target == sys_cons.BootSource.CD
                     and self.boot
+                    and self.boot.allowed_values
                     and sys_cons.BootSource.USB_CD.value
                     in self.boot.allowed_values):
                 LOG.debug('Boot from vMedia was requested on a SuperMicro'

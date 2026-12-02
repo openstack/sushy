@@ -22,8 +22,8 @@ LOG = logging.getLogger(__name__)
 
 class ResetKeysActionField(common.ActionField):
 
-    allowed_values = base.Field('ResetKeysType@Redfish.AllowableValues',
-                                adapter=list)
+    allowed_values = base.AllowableValuesField(
+        'ResetKeysType@Redfish.AllowableValues')
 
 
 class ActionsField(base.CompositeField):

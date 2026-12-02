@@ -324,6 +324,7 @@ TEST_JSON = {
     'String': 'a string',
     'Integer': '42',
     'MappedList': ['raw1', 'raw2', 'raw'],
+    'AllowedValues': 'On',
     'Nested': {
         'String': 'another string',
         'Integer': 0,
@@ -388,6 +389,8 @@ class ComplexResource(resource_base.ResourceBase):
     integer = resource_base.Field('Integer', adapter=int)
     nested = NestedTestField('Nested')
     mapped_list = resource_base.MappedListField('MappedList', MAPPING)
+    allowed_values = resource_base.AllowableValuesField('AllowedValues',
+                                                        required=True)
     field_list = TestListField('ListField')
     dictionary = TestDictionaryField('Dictionary')
     non_existing_nested = NestedTestField('NonExistingNested')
@@ -463,6 +466,28 @@ class FieldTestCase(base.TestCase):
         self.assertRaisesRegex(
             exceptions.MalformedAttributeError,
             'attribute Nested/Integer is malformed.*invalid literal for int',
+            self.test_resource.refresh, force=True)
+
+    def test_allowable_values_single_string(self):
+        self.assertEqual(['On'], self.test_resource.allowed_values)
+
+    def test_malformed_required_allowable_values(self):
+        self.json['AllowedValues'] = True
+        self.assertRaisesRegex(
+            exceptions.MalformedAttributeError,
+            'attribute AllowedValues is malformed.*expected a list',
+            self.test_resource.refresh, force=True)
+
+    def test_mapped_list_single_string(self):
+        self.json['MappedList'] = 'raw1'
+        self.test_resource.refresh(force=True)
+        self.assertEqual(['real1'], self.test_resource.mapped_list)
+
+    def test_malformed_mapped_list(self):
+        self.json['MappedList'] = True
+        self.assertRaisesRegex(
+            exceptions.MalformedAttributeError,
+            'attribute MappedList is malformed.*expected a list',
             self.test_resource.refresh, force=True)
 
     def test_mapping_missing(self):

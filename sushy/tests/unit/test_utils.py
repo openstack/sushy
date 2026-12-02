@@ -45,6 +45,25 @@ class UtilsTestCase(base.TestCase):
         self.assertEqual(1, utils.int_or_none('1'))
         self.assertIsNone(utils.int_or_none(None))
 
+    def test_allowable_values(self):
+        value = ['On', 'ForceOff']
+        self.assertEqual(value, utils.allowable_values(value))
+        self.assertIsNot(value, utils.allowable_values(value))
+        self.assertEqual(['On'], utils.allowable_values('On'))
+
+    @mock.patch.object(utils.LOG, 'warning', autospec=True)
+    def test_allowable_values_drops_non_strings(self, log_mock):
+        self.assertEqual(['On'], utils.allowable_values(
+            ['On', None, 1], attribute='ResetType', resource='/Systems/1'))
+        self.assertIn('ResetType', log_mock.call_args.args)
+        self.assertIn('/Systems/1', log_mock.call_args.args)
+
+    @mock.patch.object(utils.LOG, 'warning', autospec=True)
+    def test_allowable_values_malformed(self, log_mock):
+        for value in (True, 3, {'On': 1}):
+            self.assertIsNone(utils.allowable_values(value))
+        self.assertEqual(3, log_mock.call_count)
+
     def test_bool_or_none_none(self):
         self.assertIsNone(utils.bool_or_none(None))
 
