@@ -72,7 +72,6 @@ dell = "sushy.oem.dell.resources.system.system:get_extension"
 
 [project.entry-points."sushy.resources.task.oems"]
 dell = "sushy.oem.dell.resources.taskservice.task:get_extension"
-baremetal = "ironicclient.osc.plugin"
 
 [tool.setuptools.packages.find]
 include = ["sushy*"]
