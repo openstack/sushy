@@ -23,7 +23,7 @@ LOG = logging.getLogger(__name__)
 class SushyError(Exception):
     """Basic exception for errors raised by Sushy"""
 
-    message = None
+    message: str | None = None
 
     def __init__(self, message=None, **kwargs):
         if message is not None:
