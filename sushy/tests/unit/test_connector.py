@@ -42,7 +42,8 @@ class ConnectorMethodsTestCase(base.TestCase):
         conn = connector.Connector('http://foo.bar:1234',
                                    username='admin',
                                    password='password')
-        self.assertEqual(conn._session.auth, ('admin', 'password'))
+        self.assertEqual(conn._basic_auth, ('admin', 'password'))
+        self.assertTrue(conn.uses_basic_auth)
 
     def test_init_with_callback(self):
         def response_callback(response):
@@ -141,13 +142,31 @@ class ConnectorMethodsTestCase(base.TestCase):
 
     def test_set_http_basic_auth(self):
         self.conn.set_http_basic_auth('foo', 'secret')
-        self.assertEqual(('foo', 'secret'), self.conn._session.auth)
+        self.assertEqual(('foo', 'secret'), self.conn._basic_auth)
+        self.assertTrue(self.conn.uses_basic_auth)
+        # Credentials must not leak into the HTTP library's session.
+        self.assertIsNone(self.conn._session.auth)
 
     def test_set_http_session_auth(self):
         self.conn.set_http_session_auth('hash-token')
-        self.assertIn('X-Auth-Token', self.conn._session.headers)
-        self.assertEqual(
-            'hash-token', self.conn._session.headers['X-Auth-Token'])
+        self.assertEqual('hash-token', self.conn._auth_token)
+        self.assertFalse(self.conn.uses_basic_auth)
+        # Credentials must not leak into the HTTP library's session.
+        self.assertNotIn('X-Auth-Token', self.conn._session.headers)
+
+    def test_set_http_session_auth_replaces_basic_auth(self):
+        self.conn.set_http_basic_auth('foo', 'secret')
+        self.conn.set_http_session_auth('hash-token')
+        self.assertIsNone(self.conn._basic_auth)
+        self.assertEqual('hash-token', self.conn._auth_token)
+
+    def test_clear_auth(self):
+        self.conn.set_http_basic_auth('foo', 'secret')
+        self.conn._auth_token = 'hash-token'
+        self.conn.clear_auth()
+        self.assertIsNone(self.conn._basic_auth)
+        self.assertIsNone(self.conn._auth_token)
+        self.assertFalse(self.conn.uses_basic_auth)
 
     def test_close(self):
         session = mock.Mock(spec=requests.Session)
@@ -279,18 +298,80 @@ class ConnectorOpTestCase(base.TestCase):
             headers=self.headers, json=None, verify=True, timeout=60)
 
     def test_ok_post_with_session(self):
-        self.conn._session.headers = {}
-        self.conn._session.headers['X-Auth-Token'] = 'asdf1234'
+        self.conn.set_http_session_auth('asdf1234')
         expected_headers = self.headers.copy()
         expected_headers['OData-Version'] = '4.0'
         expected_headers['Content-Type'] = 'application/json'
-        self.conn._op('POST', path='fake/path', headers=self.headers,
+        expected_headers['X-Auth-Token'] = 'asdf1234'
+        headers = self.headers.copy()
+        self.conn._op('POST', path='fake/path', headers=headers,
                       data=self.data)
         self.request.assert_called_once_with(
             'POST', 'http://foo.bar:1234/fake/path',
             json=self.data, headers=expected_headers, verify=True, timeout=60)
-        self.assertEqual(self.conn._session.headers,
-                         {'X-Auth-Token': 'asdf1234'})
+        # The caller's headers must not be modified.
+        self.assertEqual(self.headers, headers)
+
+    def test_ok_get_with_session_explicit_token_header(self):
+        self.conn.set_http_session_auth('asdf1234')
+        self.conn._op('GET', path='fake/path',
+                      headers={'x-auth-token': 'override'})
+        self.request.assert_called_once_with(
+            'GET', 'http://foo.bar:1234/fake/path',
+            headers=dict(self.headers, **{'x-auth-token': 'override'}),
+            json=None, verify=True, timeout=60)
+
+    def test_ok_get_with_basic_auth(self):
+        self.conn.set_http_basic_auth('foo', 'secret')
+        self.conn._op('GET', path='fake/path')
+        self.request.assert_called_once_with(
+            'GET', 'http://foo.bar:1234/fake/path',
+            headers=self.headers, json=None, verify=True, timeout=60,
+            auth=('foo', 'secret'))
+
+    def test_ok_get_with_basic_auth_explicit_auth_kwarg(self):
+        self.conn.set_http_basic_auth('foo', 'secret')
+        self.conn._op('GET', path='fake/path', auth=('bar', 'other'))
+        self.request.assert_called_once_with(
+            'GET', 'http://foo.bar:1234/fake/path',
+            headers=self.headers, json=None, verify=True, timeout=60,
+            auth=('bar', 'other'))
+
+    def test_ok_get_with_session_token_header_removed(self):
+        self.conn.set_http_session_auth('asdf1234')
+        self.conn._op('GET', path='fake/path',
+                      headers={'X-Auth-Token': None})
+        self.request.assert_called_once_with(
+            'GET', 'http://foo.bar:1234/fake/path',
+            headers=self.headers, json=None, verify=True, timeout=60)
+
+    def test_session_reauth_retry_uses_new_token(self):
+        self.conn.set_http_session_auth('old-token')
+        self.auth.can_refresh_session.return_value = True
+
+        def _refresh():
+            self.conn.set_http_session_auth('new-token')
+
+        self.auth.refresh_session.side_effect = _refresh
+        first_response = mock.MagicMock()
+        first_response.status_code = http_client.UNAUTHORIZED
+        first_response.json.side_effect = ValueError('no json')
+        second_response = mock.MagicMock()
+        second_response.status_code = http_client.OK
+        self.request.side_effect = [first_response, second_response]
+
+        self.conn._op('GET', path='fake/path')
+
+        self.request.assert_has_calls([
+            mock.call('GET', 'http://foo.bar:1234/fake/path',
+                      headers=dict(self.headers,
+                                   **{'X-Auth-Token': 'old-token'}),
+                      json=None, verify=True, timeout=60),
+            mock.call('GET', 'http://foo.bar:1234/fake/path',
+                      headers=dict(self.headers,
+                                   **{'X-Auth-Token': 'new-token'}),
+                      json=None, verify=True, timeout=60),
+        ])
 
     def test_odata_version_header_redfish(self):
         path = '/redfish/v1/path'
@@ -323,7 +404,6 @@ class ConnectorOpTestCase(base.TestCase):
 
     def test_timed_out_session_unable_to_create_session(self):
         self.conn._auth.can_refresh_session.return_value = False
-        self.session.auth = None
         self.conn._session = self.session
         self.request = self.session.request
         self.request.return_value.status_code = http_client.FORBIDDEN
@@ -345,7 +425,6 @@ class ConnectorOpTestCase(base.TestCase):
         self.auth.get_session_key.return_value = 'asdf1234'
         self.conn._auth = self.auth
         self.session = mock.Mock(spec=requests.Session)
-        self.session.auth = None
         self.conn._session = self.session
         self.request = self.session.request
         first_response = mock.MagicMock()
@@ -365,7 +444,6 @@ class ConnectorOpTestCase(base.TestCase):
         self.auth.get_session_key.return_value = 'asdf1234'
         self.conn._auth = self.auth
         self.session = mock.Mock(spec=requests.Session)
-        self.session.auth = None
         self.conn._session = self.session
         self.request = self.session.request
         first_response = mock.MagicMock()
@@ -402,7 +480,6 @@ class ConnectorOpTestCase(base.TestCase):
         self.auth.get_session_key.return_value = 'asdf1234'
         self.conn._auth = self.auth
         self.session = mock.Mock(spec=requests.Session)
-        self.session.auth = None
         self.conn._session = self.session
         self.request = self.session.request
         first_response = mock.MagicMock()
@@ -422,7 +499,6 @@ class ConnectorOpTestCase(base.TestCase):
         self.auth.get_session_key.return_value = 'asdf1234'
         self.conn._auth = self.auth
         self.session = mock.Mock(spec=requests.Session)
-        self.session.auth = None
         self.conn._session = self.session
         self.request = self.session.request
         first_response = mock.MagicMock()
@@ -665,7 +741,6 @@ class ConnectorOpTestCase(base.TestCase):
         mock_response = mock.Mock()
         mock_response.json.side_effect = value_error
         mock_response.status_code = http_client.FORBIDDEN
-        self.session.auth = None
         self.conn._session = self.session
         # This doesn't test/wire all way back through auth -> main
         # and ultimately we want to make sure we get an error all
@@ -702,7 +777,6 @@ class ConnectorOpTestCase(base.TestCase):
         mock_response = mock.Mock()
         mock_response.json.side_effect = ValueError('no json')
         mock_response.status_code = http_client.FORBIDDEN
-        self.session.auth = None
         self.conn._session = self.session
         self.conn._auth.authenticate.side_effect = \
             exceptions.AccessError('POST', 'fake/path', mock_response)
@@ -792,7 +866,7 @@ class ConnectorOpTestCase(base.TestCase):
     @mock.patch.object(connector.LOG, 'warning', autospec=True)
     def test_access_error_basic_auth(self, mock_log):
         self.conn._auth.can_refresh_session.return_value = False
-        self.conn._session.auth = ('foo', 'bar')
+        self.conn.set_http_basic_auth('foo', 'bar')
         self.request.return_value.status_code = 403
         mock_response = mock.Mock()
         mock_response.json.side_effect = ValueError('no json')
