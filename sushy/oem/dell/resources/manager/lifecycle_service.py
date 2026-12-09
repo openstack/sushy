@@ -14,6 +14,7 @@
 
 import logging
 
+from sushy import exceptions
 from sushy.resources import base
 from sushy.resources import common
 
@@ -46,6 +47,15 @@ class DellLCService(base.ResourceBase):
         super().__init__(
             connector, identity, redfish_version, registries)
 
+    def _get_remote_service_api_status_action(self):
+        if self._actions:
+            action = self._actions.remote_service_api_status
+            if action:
+                return action
+        raise exceptions.MissingActionError(
+            action='#DellLCService.GetRemoteServicesAPIStatus',
+            resource=self.path)
+
     def _is_remote_service_api_status_ready(self, status_field):
         """Checks remote service status field
 
@@ -53,7 +63,7 @@ class DellLCService(base.ResourceBase):
         :returns: True if response returned and status field is Ready,
             otherwise False.
         """
-        target_uri = self._actions.remote_service_api_status.target_uri
+        target_uri = self._get_remote_service_api_status_action().target_uri
         response = self._conn.post(target_uri, data={})
         if response.status_code != self._OK_STATUS_CODE:
             return False
@@ -65,6 +75,8 @@ class DellLCService(base.ResourceBase):
 
         :returns: A boolean value True/False based on remote service api status
             response.
+        :raises: MissingActionError if the service does not expose the
+            GetRemoteServicesAPIStatus action.
         """
         LOG.debug('Checking to see if the iDRAC is ready...')
         return self._is_remote_service_api_status_ready('LCStatus')
@@ -74,6 +86,8 @@ class DellLCService(base.ResourceBase):
 
         :returns: True if ready to accept real-time operations, otherwise
             false.
+        :raises: MissingActionError if the service does not expose the
+            GetRemoteServicesAPIStatus action.
         """
         LOG.debug('Checking to see if the real-time operations are ready...')
         return self._is_remote_service_api_status_ready('RTStatus')

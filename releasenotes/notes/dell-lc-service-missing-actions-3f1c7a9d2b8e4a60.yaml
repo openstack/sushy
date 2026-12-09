@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    Fixes an ``AttributeError`` raised by the Dell OEM
+    ``DellLCService.is_idrac_ready()`` and ``is_realtime_ready()`` when the
+    resource has no ``Actions`` block. A ``MissingActionError`` is now raised
+    instead.

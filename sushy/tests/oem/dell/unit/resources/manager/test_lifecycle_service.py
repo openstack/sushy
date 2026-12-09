@@ -17,6 +17,7 @@ from unittest import mock
 
 from oslotest.base import BaseTestCase
 
+from sushy import exceptions
 from sushy.oem.dell.resources.manager import lifecycle_service
 
 
@@ -101,3 +102,24 @@ class DellLCServiceTestCase(BaseTestCase):
                       '/DellLCService'
                       '/Actions/DellLCService.GetRemoteServicesAPIStatus')
         self.conn.post.assert_called_once_with(target_uri, data={})
+
+    def test_is_idrac_ready_no_actions(self):
+        self.conn.get.return_value.json.return_value.pop('Actions')
+        self.lifecycle_service.refresh()
+        self.assertRaises(exceptions.MissingActionError,
+                          self.lifecycle_service.is_idrac_ready)
+        self.conn.post.assert_not_called()
+
+    def test_is_realtime_ready_no_actions(self):
+        self.conn.get.return_value.json.return_value.pop('Actions')
+        self.lifecycle_service.refresh()
+        self.assertRaises(exceptions.MissingActionError,
+                          self.lifecycle_service.is_realtime_ready)
+        self.conn.post.assert_not_called()
+
+    def test_is_idrac_ready_action_missing(self):
+        self.conn.get.return_value.json.return_value['Actions'] = {}
+        self.lifecycle_service.refresh()
+        self.assertRaises(exceptions.MissingActionError,
+                          self.lifecycle_service.is_idrac_ready)
+        self.conn.post.assert_not_called()
