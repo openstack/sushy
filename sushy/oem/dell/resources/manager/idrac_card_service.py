@@ -25,8 +25,7 @@ LOG = logging.getLogger(__name__)
 
 class ForceActionField(base.CompositeField):
     target_uri = base.Field('target', required=True)
-    allowed_values = base.Field('Force@Redfish.AllowableValues',
-                                adapter=list)
+    allowed_values = base.AllowableValuesField('Force@Redfish.AllowableValues')
 
 
 class ActionsField(base.CompositeField):

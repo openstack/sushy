@@ -413,6 +413,23 @@ class SystemTestCase(base.TestCase):
                            'HttpBootUri': None}},
             etag='81802dbf61beb0bd')
 
+    def test_set_system_boot_options_supermicro_no_allowed_values(self):
+        self.json_doc['Boot'].pop(
+            'BootSourceOverrideTarget@Redfish.AllowableValues')
+        self.sys_inst._parse_attributes(self.json_doc)
+
+        self.sys_inst.manufacturer = "supermicro"
+        self.sys_inst.set_system_boot_options(
+            target=sushy.BootSource.CD,
+            enabled=sushy.BootSourceOverrideEnabled.ONCE)
+
+        self.sys_inst._conn.patch.assert_called_once_with(
+            '/redfish/v1/Systems/437XR1138R2',
+            data={'Boot': {'BootSourceOverrideEnabled': 'Once',
+                           'BootSourceOverrideTarget': 'Cd',
+                           'HttpBootUri': None}},
+            etag='81802dbf61beb0bd')
+
     def test_set_system_boot_options_supermicro_no_usb_cd_boot(self):
 
         self.sys_inst.manufacturer = "supermicro"

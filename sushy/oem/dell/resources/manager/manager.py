@@ -51,20 +51,21 @@ _DESTRUCTIVE_CONF_KEYS = {
 
 
 class SharedParameters(base.CompositeField):
-    allowed_target_values = base.Field('Target@Redfish.AllowableValues')
+    allowed_target_values = base.AllowableValuesField(
+        'Target@Redfish.AllowableValues')
 
 
 class ExportActionField(common.ActionField):
     shared_parameters = SharedParameters('ShareParameters')
-    allowed_export_use_values = base.Field(
-        'ExportUse@Redfish.AllowableValues', adapter=list)
-    allowed_include_in_export_values = base.Field(
-        'IncludeInExport@Redfish.AllowableValues', adapter=list)
+    allowed_export_use_values = base.AllowableValuesField(
+        'ExportUse@Redfish.AllowableValues')
+    allowed_include_in_export_values = base.AllowableValuesField(
+        'IncludeInExport@Redfish.AllowableValues')
 
 
 class ImportActionField(common.ActionField):
-    allowed_shutdown_type_values = base.Field(
-        'ShutdownType@Redfish.AllowableValues', adapter=list)
+    allowed_shutdown_type_values = base.AllowableValuesField(
+        'ShutdownType@Redfish.AllowableValues')
 
 
 class DellManagerActionsField(base.CompositeField):

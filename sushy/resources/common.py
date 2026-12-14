@@ -44,8 +44,8 @@ class OperationApplyTimeSupportField(base.CompositeField):
         adapter=parser.parse)
     """The start time of a maintenance window"""
 
-    supported_values = base.Field('SupportedValues', required=True,
-                                  adapter=list)
+    supported_values = base.AllowableValuesField('SupportedValues',
+                                                 required=True)
     """The types of apply times that the client is allowed request when
     performing a create, delete, or action operation returned as an unmapped
     list
@@ -69,7 +69,7 @@ class ParametersListField(base.ListField):
     """The parameters listed by an ActionInfo resource."""
 
     name = base.Field('Name')
-    allowed_values = base.Field('AllowableValues', adapter=list)
+    allowed_values = base.AllowableValuesField('AllowableValues')
 
 
 class ActionInfo(base.ResourceBase):
@@ -114,8 +114,8 @@ class ActionInfo(base.ResourceBase):
 
 
 class ResetActionField(ActionField):
-    allowed_values = base.Field('ResetType@Redfish.AllowableValues',
-                                adapter=list)
+    allowed_values = base.AllowableValuesField(
+        'ResetType@Redfish.AllowableValues')
 
     action_info_uri = base.Field('@Redfish.ActionInfo')
     """Where a service publishes the values instead of annotating them."""
@@ -138,8 +138,8 @@ class ResetActionField(ActionField):
 
 
 class InitializeActionField(ActionField):
-    allowed_values = base.Field('InitializeType@Redfish.AllowableValues',
-                                adapter=list)
+    allowed_values = base.AllowableValuesField(
+        'InitializeType@Redfish.AllowableValues')
 
 
 class StatusField(base.CompositeField):
