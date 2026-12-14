@@ -63,6 +63,25 @@ class BasicAuthTestCase(base.TestCase):
     def test_can_refresh_session(self):
         self.assertFalse(self.base_auth.can_refresh_session())
 
+    def test_refresh_session_default_reauthenticates(self):
+        self.base_auth.set_context(self.root, self.conn)
+        self.base_auth.refresh_session()
+        self.conn.set_http_basic_auth.assert_called_once_with(self.username,
+                                                              self.password)
+
+    def test_refresh_session_not_required_from_subclasses(self):
+        class MinimalAuth(auth.AuthBase):
+            def _do_authenticate(self):
+                self.authenticated = True
+
+            def can_refresh_session(self):
+                return True
+
+        minimal = MinimalAuth(self.username, self.password)
+        minimal.set_context(self.root, self.conn)
+        minimal.refresh_session()
+        self.assertTrue(minimal.authenticated)
+
     @mock.patch.object(auth.BasicAuth, 'close', autospec=True)
     def test_context_manager(self, auth_close):
         with auth.BasicAuth(self.username, self.password) as base_auth:

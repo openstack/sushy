@@ -65,8 +65,22 @@ class AuthBase(metaclass=abc.ABCMeta):
         """
 
     @abc.abstractmethod
-    def can_refresh_session(self):
+    def can_refresh_session(self) -> bool:
         """Method to assert if session based refresh can be done."""
+
+    def refresh_session(self) -> None:
+        """Re-establish an expired or lost session.
+
+        The connector only calls this when :meth:`can_refresh_session`
+        returns True. The default simply authenticates again; subclasses
+        that hold server-side session state should override it to discard
+        that state first.
+
+        :raises: ConnectionError
+        :raises: AccessError
+        :raises: HTTPError
+        """
+        self.authenticate()
 
     def close(self):
         """Shutdown Redfish authentication object
@@ -104,7 +118,7 @@ class BasicAuth(AuthBase):
         LOG.debug('Setting basic authentication connector information.')
         self._connector.set_http_basic_auth(self._username, self._password)
 
-    def can_refresh_session(self):
+    def can_refresh_session(self) -> bool:
         """Method to assert if session based refresh can be done."""
         return False
 
@@ -166,12 +180,12 @@ class SessionAuth(AuthBase):
         self._session_auth_previously_successful = True
         self._connector.set_http_session_auth(auth_token)
 
-    def can_refresh_session(self):
+    def can_refresh_session(self) -> bool:
         """Method to assert if session based refresh can be done."""
         return (self._session_key is not None
                 and self._session_resource_id is not None)
 
-    def refresh_session(self):
+    def refresh_session(self) -> None:
         """Method to refresh a session to a Redfish controller.
 
         This method is called to create a new session after
@@ -277,7 +291,7 @@ class SessionOrBasicAuth(SessionAuth):
                       {'exception': e})
             self._fallback_to_basic_authentication()
 
-    def refresh_session(self):
+    def refresh_session(self) -> None:
         """Method to refresh a session to a Redfish controller.
 
         This method is called to create a new RedfishSession
