@@ -39,7 +39,7 @@ class TaskMonitorTestCase(base.TestCase):
             http_client.ACCEPTED,
             {'Content-Length': 42,
              'Location': '/Task/545',
-             'Retry-After': 20,
+             'Retry-After': '20',
              'Allow': 'DELETE'},
             self.json_doc)
 
@@ -47,7 +47,7 @@ class TaskMonitorTestCase(base.TestCase):
         self.response.status_code = http_client.ACCEPTED
         self.response.headers = {'Content-Length': 42,
                                  'Location': '/Task/545',
-                                 'Retry-After': 20,
+                                 'Retry-After': '20',
                                  'Allow': 'DELETE'}
         self.response.content = json.dumps(self.json_doc).encode('utf-8')
         self.response.json.return_value = self.json_doc
@@ -61,7 +61,7 @@ class TaskMonitorTestCase(base.TestCase):
         response = mock.Mock()
         response.status_code = http_client.ACCEPTED
         response.headers = {'Location': '/Task/545',
-                            'Retry-After': 20,
+                            'Retry-After': '20',
                             'Allow': 'DELETE'}
         response.content = None
 
@@ -235,13 +235,13 @@ class TaskMonitorTestCase(base.TestCase):
         self.task_monitor._response.headers["Retry-After"] = None
         self.assertEqual(1, self.task_monitor.sleep_for)
 
-    def test_sleep_for_retry_after_digit(self):
-        self.assertEqual(20, self.task_monitor.sleep_for)
+    def test_sleep_for_retry_after_seconds(self):
+        self.task_monitor._response.headers["Retry-After"] = '20'
+        self.assertIs(20, self.task_monitor.sleep_for)
 
-    def test_sleep_for_retry_after_date_past(self):
-        self.task_monitor._response.headers["Retry-After"] =\
-            'Fri, 31 Dec 1999 23:59:59 GMT'
-        self.assertEqual(0, self.task_monitor.sleep_for)
+    def test_sleep_for_retry_after_malformed(self):
+        self.task_monitor._response.headers["Retry-After"] = 'soon'
+        self.assertEqual(1, self.task_monitor.sleep_for)
 
     def test_not_cancellable_no_header(self):
         response = mock.Mock()
@@ -249,7 +249,7 @@ class TaskMonitorTestCase(base.TestCase):
         response.headers = {
             'Content-Length': 42,
             'Location': '/Task/545',
-            'Retry-After': 20}
+            'Retry-After': '20'}
         response.json.return_value = self.json_doc
 
         task_monitor = taskmonitor.TaskMonitor(
@@ -265,7 +265,7 @@ class TaskMonitorTestCase(base.TestCase):
         response.headers = {
             'Content-Length': 42,
             'Location': '/Task/545',
-            'Retry-After': 20,
+            'Retry-After': '20',
             'Allow': 'GET'}
         response.json.return_value = self.json_doc
 
@@ -294,7 +294,7 @@ class TaskMonitorTestCase(base.TestCase):
         response1 = mock.MagicMock(spec=requests.Response)
         response1.status_code = http_client.ACCEPTED
         response1.headers = {
-            'Retry-After': 5,
+            'Retry-After': '5',
             'Location': '/redfish/v1/taskmon/1',
             'Content-Length': 10
         }
@@ -303,7 +303,7 @@ class TaskMonitorTestCase(base.TestCase):
         response2 = mock.MagicMock(spec=requests.Response)
         response2.status_code = http_client.OK
         response2.headers = {
-            'Retry-After': 5,
+            'Retry-After': '5',
             'Location': '/redfish/v1/taskmon/1',
             'Content-Length': 10
         }
@@ -321,7 +321,7 @@ class TaskMonitorTestCase(base.TestCase):
         response1 = mock.MagicMock(spec=requests.Response)
         response1.status_code = http_client.ACCEPTED
         response1.headers = {
-            'Retry-After': 5,
+            'Retry-After': '5',
             'Location': '/redfish/v1/taskmon/1',
             'Content-Length': 10
         }
@@ -331,6 +331,35 @@ class TaskMonitorTestCase(base.TestCase):
 
         self.assertRaises(exceptions.ConnectionError,
                           self.task_monitor.wait, -10)
+
+    @mock.patch.object(taskmonitor, 'time', autospec=True)
+    def test_wait_sleep_capped_at_timeout(self, mock_time):
+        self.conn.reset_mock()
+        response1 = mock.MagicMock(spec=requests.Response)
+        response1.status_code = http_client.ACCEPTED
+        response1.headers = {
+            'Retry-After': '600',
+            'Location': '/redfish/v1/taskmon/1',
+            'Content-Length': 10
+        }
+        response1.json.return_value = {'Id': 3, 'Name': 'Test'}
+
+        response2 = mock.MagicMock(spec=requests.Response)
+        response2.status_code = http_client.OK
+        response2.headers = {
+            'Location': '/redfish/v1/taskmon/1',
+            'Content-Length': 10
+        }
+        response2.json.return_value = {'Id': 3, 'Name': 'Test'}
+
+        self.conn.get.side_effect = [response1, response2]
+        # Started, before sleeping, after sleeping.
+        mock_time.time.side_effect = [1000.0, 1000.0, 1030.0]
+        self.task_monitor.wait(30)
+
+        # The BMC asked for 600 seconds but only 30 remained.
+        mock_time.sleep.assert_called_once_with(30.0)
+        self.assertFalse(self.task_monitor.is_processing)
 
     def test_from_response_no_content(self):
         self.conn.reset_mock()

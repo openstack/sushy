@@ -13,16 +13,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from datetime import datetime
 from http import client as http_client
 import logging
 import time
 from urllib.parse import urljoin
 
-from dateutil import parser
-
 from sushy import exceptions
 from sushy.resources.taskservice import task
+from sushy import utils
 
 LOG = logging.getLogger(__name__)
 
@@ -132,22 +130,16 @@ class TaskMonitor:
         return self.is_processing
 
     @property
-    def sleep_for(self):
+    def sleep_for(self) -> int:
         """Seconds the client should wait before querying the operation status
 
-        Defaults to 1 second if Retry-After not specified in response.
+        Defaults to 1 second if Retry-After is missing from the response or
+        malformed, and is never less than 1 second.
 
         :returns: The number of seconds to wait
         """
-        retry_after = self._response.headers.get('Retry-After')
-        if retry_after is None:
-            return 1
-
-        if isinstance(retry_after, int) or retry_after.isdigit():
-            return retry_after
-
-        return max(0, (parser.parse(retry_after)
-                   - datetime.now().astimezone()).total_seconds())
+        return utils.parse_retry_after(
+            self._response.headers.get('Retry-After'))
 
     @property
     def cancellable(self):
@@ -199,12 +191,13 @@ class TaskMonitor:
         timeout_at = time.time() + timeout_sec
 
         while self.check_is_processing:
-
+            # Never sleep past the timeout, however long the BMC asked for.
+            sleep_for = min(self.sleep_for,
+                            max(0.0, timeout_at - time.time()))
             LOG.debug('Waiting for task monitor %(url)s; sleeping for '
                       '%(sleep)s seconds',
-                      {'url': self.task_monitor_uri,
-                       'sleep': self.sleep_for})
-            time.sleep(self.sleep_for)
+                      {'url': self.task_monitor_uri, 'sleep': sleep_for})
+            time.sleep(sleep_for)
             if time.time() >= timeout_at and self.check_is_processing:
                 m = (f'Timeout waiting for task monitor '
                      f'{self.task_monitor_uri} (timeout = {timeout_sec})')

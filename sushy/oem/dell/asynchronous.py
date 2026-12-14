@@ -10,33 +10,21 @@
 # License for the specific language governing permissions and limitations
 # under the License.
 
-from datetime import datetime
-from datetime import timedelta
 import logging
 import time
 
-from dateutil import parser
-
 import sushy
+from sushy import utils
 
 LOG = logging.getLogger(__name__)
 
 TASK_POLL_PERIOD = 1
 
 
-def _to_datetime(retry_after_str):
-    if retry_after_str.isdigit():
-        # Retry-After: 120
-        return datetime.now() + timedelta(seconds=int(retry_after_str))
-    else:
-        # Retry-After: Fri, 31 Dec 1999 23:59:59 GMT
-        return parser.parse(retry_after_str)
-
-
 def http_call(conn, method, *args, **kwargs):
     handle = getattr(conn, method.lower())
 
-    sleep_for = kwargs.pop('sushy_task_poll_period', TASK_POLL_PERIOD)
+    poll_period = kwargs.pop('sushy_task_poll_period', TASK_POLL_PERIOD)
     max_404_retries = kwargs.pop('max_404_retries', 3)
     retry_404_delay = kwargs.pop('retry_404_delay', 10)
 
@@ -71,10 +59,8 @@ def http_call(conn, method, *args, **kwargs):
                       f'{method.upper()} with args {args}, kwargs {kwargs} '
                       'does not include Location: in header')
 
-        retry_after = response.headers.get('Retry-After')
-        if retry_after:
-            retry_after = _to_datetime(retry_after)
-            sleep_for = max(0, (retry_after - datetime.now()).total_seconds())
+        sleep_for = utils.parse_retry_after(
+            response.headers.get('Retry-After'), default=poll_period)
 
         LOG.debug('Sleeping for %d secs before retrying HTTP GET '
                   '%s', sleep_for, location)
