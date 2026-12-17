@@ -17,7 +17,6 @@ from collections.abc import Mapping
 from http import client as http_client
 import logging
 import re
-import ssl
 import time
 from typing import Any
 from urllib import parse as urlparse
@@ -29,6 +28,7 @@ from urllib3.exceptions import InsecureRequestWarning
 
 from sushy import exceptions
 from sushy.taskmonitor import TaskMonitor
+from sushy import tls_utils
 from sushy import utils
 
 LOG = logging.getLogger(__name__)
@@ -57,7 +57,8 @@ class TLSHttpAdapter(HTTPAdapter):
             Note: TLS 1.1 is deprecated and should only be used for
             compatibility with legacy BMC hardware.
         :param tls_ciphers: Colon-separated string of allowed cipher suites
-        :param verify: Whether to verify SSL certificates
+        :param verify: Whether to verify SSL certificates, or the path to
+            a CA bundle file or directory to verify against.
         """
         self.tls_min_version = tls_min_version
         self.tls_ciphers = tls_ciphers
@@ -67,34 +68,10 @@ class TLSHttpAdapter(HTTPAdapter):
     def init_poolmanager(self, *args, **kwargs):
         """Override to set up TLS configuration."""
         if self.tls_min_version or self.tls_ciphers:
-            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-
-            if self.tls_min_version == '1.3':
-                ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-            elif self.tls_min_version == '1.2':
-                ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-            elif self.tls_min_version == '1.1':
-                ctx.minimum_version = ssl.TLSVersion.TLSv1_1
-            elif self.tls_min_version is not None:
-                raise ValueError(
-                    f"tls_min_version must be '1.1', '1.2', or '1.3', "
-                    f"got: {self.tls_min_version}")
-
-            if self.tls_ciphers:
-                try:
-                    ctx.set_ciphers(self.tls_ciphers)
-                except ssl.SSLError as e:
-                    raise ValueError(
-                        f"Invalid cipher specification: {e!s}")
-
-            if self.verify:
-                ctx.check_hostname = True
-                ctx.verify_mode = ssl.CERT_REQUIRED
-            else:
-                ctx.check_hostname = False
-                ctx.verify_mode = ssl.CERT_NONE
-
-            kwargs['ssl_context'] = ctx
+            kwargs['ssl_context'] = tls_utils.build_ssl_context(
+                verify=self.verify,
+                tls_min_version=self.tls_min_version,
+                tls_ciphers=self.tls_ciphers)
 
         return super().init_poolmanager(*args, **kwargs)
 
@@ -231,6 +208,63 @@ class Connector:
             new_kwargs['auth'] = self._basic_auth
         return new_headers, new_kwargs
 
+    def _send(self, method: str, url: str, *, data: Any,
+              headers: Mapping[str, Any], timeout: Any,
+              request_kwargs: Mapping[str, Any]) -> requests.Response:
+        """Send one HTTP request, retrying transient transport errors.
+
+        This is the only place that calls the HTTP library and handles its
+        exceptions. Everything above it works with sushy exceptions only.
+
+        :param method: The HTTP method.
+        :param url: The absolute URL.
+        :param data: JSON data to send, or None.
+        :param headers: The complete request headers.
+        :param timeout: The request timeout.
+        :param request_kwargs: Extra keyword arguments for the HTTP library.
+        :returns: The HTTP response, whatever its status code.
+        :raises: ConnectionError on an SSL error, once transient errors run
+            out of retries, or on any other transport failure.
+        """
+        retries = self._server_side_retries or 3
+        delay = self._server_side_retries_delay or 2
+
+        for attempt in range(retries):
+            try:
+                return self._session.request(
+                    method, url, json=data,
+                    headers=headers,
+                    verify=self._verify,
+                    timeout=timeout,
+                    **request_kwargs
+                )
+            except req_exc.SSLError as e:
+                # SSL errors (handshake failures, certificate issues) are
+                # configuration problems, not transient errors. Do not retry.
+                LOG.error("SSL/TLS error connecting to %s: %s", url, e)
+                raise exceptions.ConnectionError(url=url, error=e)
+            except _RETRYABLE_EXCEPTIONS as e:
+                if attempt < retries - 1:
+                    LOG.warning(
+                        "Transient error during Redfish request to %s "
+                        "(attempt %d/%d): %s", url, attempt + 1, retries, e)
+                    time.sleep(delay)
+                else:
+                    raise exceptions.ConnectionError(url=url, error=e)
+            except req_exc.RequestException as e:
+                # Capture any general exception by looking for the parent
+                # class of exceptions in the requests library.
+                # Specifically this will cover cases such as transport
+                # failures, connection timeouts, and encoding errors.
+                # Raising this as sushy ConnectionError allows users to
+                # understand something bad has happened, and to
+                # allow them to respond accordingly.
+                raise exceptions.ConnectionError(url=url, error=e)
+
+        # Only reachable if retries is negative.
+        raise exceptions.ConnectionError(
+            url=url, error=f'no attempts made (retries={retries})')
+
     def _op(self, method, path='', data=None, headers=None, blocking=False,
             timeout=None, server_side_retries_left=None, allow_reauth=True,
             **extra_session_req_kwargs):
@@ -301,41 +335,9 @@ class Connector:
                    'blocking': blocking, 'timeout': timeout,
                    'session': extra_session_req_kwargs})
 
-        retries = self._server_side_retries or 3
-        delay = self._server_side_retries_delay or 2
-
-        for attempt in range(retries):
-            try:
-                response = self._session.request(
-                    method, url, json=data,
-                    headers=request_headers,
-                    verify=self._verify,
-                    timeout=timeout,
-                    **request_kwargs
-                )
-                break
-            except req_exc.SSLError as e:
-                # SSL errors (handshake failures, certificate issues) are
-                # configuration problems, not transient errors. Do not retry.
-                LOG.error("SSL/TLS error connecting to %s: %s", url, e)
-                raise exceptions.ConnectionError(url=url, error=e)
-            except _RETRYABLE_EXCEPTIONS as e:
-                if attempt < retries - 1:
-                    LOG.warning(
-                        "Transient error during Redfish request to %s "
-                        "(attempt %d/%d): %s", url, attempt + 1, retries, e)
-                    time.sleep(delay)
-                else:
-                    raise exceptions.ConnectionError(url=url, error=e)
-            except requests.exceptions.RequestException as e:
-                # Capture any general exception by looking for the parent
-                # class of exceptions in the requests library.
-                # Specifically this will cover cases such as transport
-                # failures, connection timeouts, and encoding errors.
-                # Raising this as sushy ConnectionError allows users to
-                # understand something bad has happened, and to
-                # allow them to respond accordingly.
-                raise exceptions.ConnectionError(url=url, error=e)
+        response = self._send(method, url, data=data,
+                              headers=request_headers, timeout=timeout,
+                              request_kwargs=request_kwargs)
 
         if self._response_callback:
             self._response_callback(response)

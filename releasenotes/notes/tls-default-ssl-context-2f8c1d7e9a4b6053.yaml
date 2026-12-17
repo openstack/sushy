@@ -1,0 +1,21 @@
+---
+security:
+  - |
+    When ``tls_min_version`` or ``tls_ciphers`` is set, a ``verify`` path
+    that is empty or does not exist now raises ``FileNotFoundError``, naming
+    the path, when the ``Connector`` is created. Previously an empty string
+    was treated as false and silently disabled certificate verification.
+    Only ``verify=False`` disables verification.
+fixes:
+  - |
+    When ``tls_min_version`` or ``tls_ciphers`` is set, the SSL context is
+    now built with ``ssl.create_default_context()``, so the system's trusted
+    CA certificates are loaded along with the usual secure defaults.
+    Previously a bare ``ssl.SSLContext`` was used, which loaded no CA
+    certificates itself.
+  - |
+    An unusable ``tls_min_version`` now fails when the ``Connector`` is
+    created, with a ``RuntimeError`` explaining whether the installed
+    OpenSSL or the system crypto policy is the problem, instead of with an
+    opaque SSL error on the first request. A minimum version is accepted as
+    long as it, or any newer TLS version, is available.
